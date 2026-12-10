@@ -1,0 +1,8 @@
+{
+  "name": "ludo-server",
+  "version": "1.0.0",
+  "description": "Online Ludo game server (no dependencies)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}

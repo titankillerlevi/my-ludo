@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Ludo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4efe6;--fg:#222;--card:#fff;--line:#cfc7b6;--acc:#5b3fd0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#1c1b19;--fg:#eee;--card:#2b2926;--line:#4a463f;--acc:#9b86ff}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#1c1b19;--fg:#eee;--card:#2b2926;--line:#4a463f;--acc:#9b86ff}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+main{max-width:560px;margin:0 auto;padding:14px}
+h1{margin:6px 0 2px;font-size:30px;letter-spacing:1px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+button,select,input{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 14px;background:var(--card);color:var(--fg)}
+button{cursor:pointer;background:var(--acc);color:#fff;border:0;font-weight:600}
+button.alt{background:transparent;color:var(--fg);border:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.hide{display:none!important}
+.seat{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.dot{width:16px;height:16px;border-radius:50%;flex:none}
+.code{font-size:34px;font-weight:800;letter-spacing:6px;color:var(--acc)}
+#chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.chip{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:20px;border:2px solid var(--line);font-size:14px}
+.chip b{width:12px;height:12px;border-radius:50%;background:var(--k)}
+.chip.on{border-color:var(--k);box-shadow:0 0 0 2px var(--k)}
+#status{min-height:24px;font-weight:600;margin:6px 0}
+#board{position:relative;width:min(94vw,540px);aspect-ratio:1;margin:8px auto;background:var(--card);border:2px solid var(--fg);user-select:none}
+#board>*{position:absolute}
+.c{width:6.6667%;height:6.6667%;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:min(3vw,15px);color:var(--fg)}
+.base{width:40%;height:40%}.base .in{inset:0;margin:16%;background:var(--card);border-radius:12px;position:absolute}
+.sl{width:8%;height:8%;border-radius:50%;border:3px solid;transform:translate(-50%,-50%);opacity:.5}
+.ctr{top:40%;left:40%;width:20%;height:20%;background:conic-gradient(from -45deg,#43a047 0 25%,#f9a825 0 50%,#1e88e5 0 75%,#e53935 0)}
+.p{width:5.4%;height:5.4%;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 4px #0006;transform:translate(-50%,-50%);transition:left .35s,top .35s;z-index:2}
+.p.go{z-index:6;cursor:pointer;animation:pl .7s infinite alternate;outline:3px solid var(--fg)}
+@keyframes pl{to{transform:translate(-50%,-50%) scale(1.35)}}
+#roll{display:flex;align-items:center;gap:10px;justify-content:center;margin:6px 0}
+#die{font-size:64px;line-height:1;width:96px;height:96px;border-radius:18px;background:var(--card);border:3px solid var(--line);display:flex;align-items:center;justify-content:center;cursor:pointer}
+#die.ready{border-color:var(--acc);animation:pl .6s infinite alternate}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:8px 16px;border-radius:20px;z-index:99}
+small{opacity:.75}
+#netlog{font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;max-height:180px;overflow:auto;white-space:pre-wrap;margin:0}
+#netlog .bad{color:#e53935;font-weight:700}#netlog .ok{color:#43a047;font-weight:700}
+#errbox{border-color:#e53935;border-width:2px}
+</style></head>
+<body><main>
+<h1>🎲 Ludo</h1>
+
+<section id="menu">
+  <div class="card">
+    <div class="row"><label>Your name <input id="name" maxlength="14" value="Player"></label></div>
+    <h3>Play against bots</h3>
+    <div class="row"><select id="nb"><option value="1">1 bot</option><option value="2" selected>2 bots</option><option value="3">3 bots</option></select>
+    <button id="bBots">Start game</button></div>
+  </div>
+  <div class="card">
+    <h3>Play online with friends</h3>
+    <div class="row"><button id="bCreate">Create room</button></div>
+    <div class="row"><input id="code" maxlength="4" placeholder="CODE" size="6" style="text-transform:uppercase"><button class="alt" id="bJoin">Join room</button></div>
+    <small id="onl">Friends open this same page, then enter your code.</small>
+  </div>
+  <small>Rules: roll a 6 to leave home. Land exactly on the final square. A 6, a capture or reaching home gives another roll. Starting squares and ★ squares are safe. First to bring all four pieces home wins.</small>
+</section>
+
+<section id="lobby" class="hide">
+  <div class="card">
+    <div>Room code</div><div class="code" id="lcode"></div>
+    <small>Share the code. Open seats are filled by friends; any unclaimed seat becomes a bot at start.</small>
+    <div id="seats"></div>
+    <div class="row"><button id="bStart">Start game</button><button class="alt" id="bLeave1">Leave</button></div>
+    <small id="lwait"></small>
+  </div>
+</section>
+
+<section id="game" class="hide">
+  <div class="row" style="justify-content:space-between"><small id="gcode"></small><span><button class="alt hide" id="bTake">Bot takes over</button> <button class="alt" id="bLeave2">Menu</button></span></div>
+  <div id="chips"></div>
+  <div id="status"></div>
+  <div id="board"></div>
+  <div id="roll"><div id="die" title="Roll">🎲</div></div>
+</section>
+</main>
+<main style="padding-top:0"><div class="card hide" id="errbox"><b id="errtitle"></b><div id="errtext" style="margin-top:4px"></div></div>
+<div class="card hide" id="logcard"><div class="row" style="justify-content:space-between;margin:0 0 6px"><b>Connection log</b><button class="alt" id="bClrLog" style="padding:4px 10px">Clear</button></div><pre id="netlog"></pre></div></main>
+<div id="toast" class="hide"></div>
+
+<script>
+/* ============ ONLINE PLAY: your own game server (server.js) ============
+   Leave SERVER empty when this page is served by server.js (recommended).
+   If you host this HTML somewhere else, put your server address here,
+   e.g. const SERVER='https://my-ludo.onrender.com'; */
+const SERVER='';
+/* ---------- connection log + clear errors ---------- */
+function ts(){return new Date().toTimeString().slice(0,8)}
+function log(t,cls){const el=document.getElementById('netlog');document.getElementById('logcard').classList.remove('hide');
+  const line=document.createElement('div');if(cls)line.className=cls;line.textContent=ts()+'  '+t;el.appendChild(line);el.scrollTop=el.scrollHeight;console.log('[net]',t)}
+function showErr(title,text){document.getElementById('errtitle').textContent='⚠ '+title;document.getElementById('errtext').textContent=text;
+  document.getElementById('errbox').classList.remove('hide');log('ERROR: '+title+' — '+text,'bad');window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}
+function clearErr(){document.getElementById('errbox').classList.add('hide')}
+function explain(e,code){
+  if(e.type=='network')return['Cannot reach the game server','The server did not answer. If it is on a free host (Render etc.) it may be waking up — wait 30–60 seconds and try again. Otherwise check your internet connection.'];
+  const m={room_not_found:['Room not found','No room with code '+code+'. Check the code with the host. Rooms are removed after 6 hours without play.'],
+    room_full:['Room is full','All player seats are taken. Ask the host to set a seat to "Open seat".'],
+    bad_state:['Game data rejected','The server refused the update. Refresh the page and rejoin with the same code.'],
+    busy:['Server busy','Too many rooms open. Try again in a minute.']}[e.error];
+  if(m)return m;
+  if(e.status>=500)return['Game server error ('+e.status+')','The server had a problem. Wait a moment and try again.'];
+  return['Connection problem',(e.status?'HTTP '+e.status+': ':'')+(e.message||'Unknown error')]}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COL=['Red','Green','Yellow','Blue'],HEX=['#e53935','#43a047','#f9a825','#1e88e5'];
+const OFF=[0,13,26,39],SAFE=new Set([0,13,26,39,8,21,34,47]);
+const BASE=[[0,0],[0,9],[9,9],[9,0]],SLOT=[[2,2],[2,4],[4,2],[4,4]];
+const HC=[[[7,1],[7,2],[7,3],[7,4],[7,5]],[[1,7],[2,7],[3,7],[4,7],[5,7]],[[7,13],[7,12],[7,11],[7,10],[7,9]],[[13,7],[12,7],[11,7],[10,7],[9,7]]];
+const FIN=[[7.5,6.7],[6.7,7.5],[7.5,8.3],[8.3,7.5]],FACE='⚀⚁⚂⚃⚄⚅';
+const T=[];(()=>{const s=(r,c)=>T.push([r,c]);
+for(let c=1;c<=5;c++)s(6,c);for(let r=5;r>=0;r--)s(r,6);s(0,7);s(0,8);for(let r=1;r<=5;r++)s(r,8);
+for(let c=9;c<=14;c++)s(6,c);s(7,14);s(8,14);for(let c=13;c>=9;c--)s(8,c);for(let r=9;r<=14;r++)s(r,8);
+s(14,7);s(14,6);for(let r=13;r>=9;r--)s(r,6);for(let c=5;c>=0;c--)s(8,c);s(7,0);s(6,0)})();
+
+let S=null,mode='local',tm=null,roomCode='';
+let uid;try{uid=sessionStorage.getItem('lu')}catch(e){}
+if(!uid){uid=Math.random().toString(36).slice(2,10);try{sessionStorage.setItem('lu',uid)}catch(e){}}
+const me={uid,name:'Player'};
+const cl=()=>JSON.parse(JSON.stringify(S));
+const nm=c=>S.seats[c].name||COL[c];
+function toast(t){const e=$('toast');e.textContent=t;e.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.add('hide'),2200)}
+function show(id){['menu','lobby','game'].forEach(x=>$(x).classList.toggle('hide',x!=id))}
+const myName=()=>($('name').value.trim()||'Player').slice(0,14);
+
+/* ---------- board build ---------- */
+function buildBoard(){
+  let h='';
+  BASE.forEach((b,c)=>{h+=`<div class="base" style="top:${b[0]/.15}%;left:${b[1]/.15}%;background:${HEX[c]}"><div class="in"></div></div>`;
+    SLOT.forEach(s=>h+=`<i class="sl" style="top:${(b[0]+s[0])/.15}%;left:${(b[1]+s[1])/.15}%;border-color:${HEX[c]}"></i>`)});
+  T.forEach((t,i)=>{const own=OFF.indexOf(i);const bg=own>=0?`background:${HEX[own]}`:'';
+    h+=`<div class="c" style="top:${t[0]/.15}%;left:${t[1]/.15}%;${bg}">${own<0&&SAFE.has(i)?'★':''}</div>`});
+  HC.forEach((col,c)=>col.forEach(t=>h+=`<div class="c" style="top:${t[0]/.15}%;left:${t[1]/.15}%;background:${HEX[c]};opacity:.8"></div>`));
+  h+='<div class="ctr"></div>';
+  for(let c=0;c<4;c++)for(let i=0;i<4;i++)h+=`<div class="p" id="p${c}${i}" data-c="${c}" data-i="${i}" style="background:${HEX[c]}"></div>`;
+  $('board').innerHTML=h;
+  $('board').addEventListener('click',e=>{const p=e.target.closest('.p');if(p&&canMove(+p.dataset.c,+p.dataset.i))move(+p.dataset.i)});
+}
+buildBoard();
+
+/* ---------- rules ---------- */
+const absOf=(c,p)=>(OFF[c]+p)%52;
+function legal(pc,c,d){const r=[];for(let i=0;i<4;i++){const p=pc[c*4+i];if(p<0?d==6:p+d<=56)r.push(i)}return r}
+function apply(s,c,i,d){
+  const k=c*4+i,p=s.pc[k],np=p<0?0:p+d;s.pc[k]=np;let cap=false;
+  if(np<=50&&!SAFE.has(absOf(c,np))){const a=absOf(c,np);
+    for(let o=0;o<4;o++)if(o!=c)for(let j=0;j<4;j++){const q=s.pc[o*4+j];if(q>=0&&q<=50&&absOf(o,q)==a){s.pc[o*4+j]=-1;cap=true;s.msg=nm(c)+' captured '+nm(o)+'’s piece!'}}}
+  if(s.pc.slice(c*4,c*4+4).every(x=>x==56))s.win=c;
+  return cap||np==56||d==6;
+}
+function nxt(s){let t=s.turn;do{t=(t+1)%4}while(s.seats[t].t=='-');return t}
+function botPick(c,d){
+  let best=S.mv[0],bs=-1e9;
+  for(const i of S.mv){
+    const p=S.pc[c*4+i],np=p<0?0:p+d;let sc=np*.5+Math.random()*2;
+    if(np==56)sc+=100;if(p<0)sc+=30;if(np>50)sc+=15;
+    if(np<=50){const a=absOf(c,np);
+      if(SAFE.has(a))sc+=8;
+      else for(let o=0;o<4;o++)if(o!=c)for(let j=0;j<4;j++){const q=S.pc[o*4+j];
+        if(q>=0&&q<=50){if(absOf(o,q)==a)sc+=60;const dist=(a-absOf(o,q)+52)%52;if(dist>=1&&dist<=6)sc-=12}}}
+    if(p>=0&&p<=50&&!SAFE.has(absOf(c,p)))for(let o=0;o<4;o++)if(o!=c)for(let j=0;j<4;j++){const q=S.pc[o*4+j];
+      if(q>=0&&q<=50){const dist=(absOf(c,p)-absOf(o,q)+52)%52;if(dist>=1&&dist<=6)sc+=10}}
+    if(sc>bs){bs=sc;best=i}}
+  return best;
+}
+
+/* ---------- state / sync ---------- */
+function fresh(seats,phase){return{v:0,phase,seats,pc:Array(16).fill(-1),turn:0,dice:0,mv:[],win:-1,msg:'',host:me.uid}}
+function commit(s){
+  s.v=(S?S.v:0)+1;S=s;route();send(S);
+}
+async function send(s){
+  if(mode!='online'||!roomCode)return;const code=roomCode;
+  try{const r=await api('/api/rooms/'+code+'/state',{s});
+    if(r.status==409&&r.state&&roomCode==code){log('Someone else moved at the same time — synced with the server');onState(r.state,true)}}
+  catch(e){if(roomCode==code){setNet(false);showErr(...explain(e,code))}}
+}
+function onState(d,force){if(d&&(force||!S||d.v>S.v)){S=norm(d);route()}}
+function route(){
+  if(S.phase=='lobby'){show('lobby');renderLobby()}else{show('game');render();drive()}
+}
+function roll(){const s=cl(),d=1+Math.floor(Math.random()*6);s.dice=d;s.mv=legal(s.pc,s.turn,d);s.msg='';commit(s)}
+function pass(){const s=cl();s.turn=nxt(s);s.dice=0;s.mv=[];s.msg='';commit(s)}
+function move(i){const s=cl(),c=s.turn;s.msg='';const ex=apply(s,c,i,s.dice);s.mv=[];s.dice=0;if(s.win<0&&!ex)s.turn=nxt(s);commit(s)}
+const mine=c=>{const st=S.seats[c];return st.t=='h'&&(mode=='local'||st.uid==me.uid)};
+const canMove=(c,i)=>S&&S.phase=='play'&&S.win<0&&S.turn==c&&S.dice>0&&S.mv.includes(i)&&mine(c);
+function drive(){
+  clearTimeout(tm);if(!S||S.phase!='play'||S.win>=0)return;
+  const c=S.turn,st=S.seats[c],v=S.v,bot=st.t=='b';
+  const ok=mode=='local'||(bot?S.host==me.uid:st.uid==me.uid);if(!ok)return;
+  const later=(ms,f)=>{tm=setTimeout(()=>{if(S&&S.v==v)f()},ms)};
+  if(S.dice==0){if(bot)later(900,roll)}
+  else if(!S.mv.length)later(1100,pass);
+  else if(bot)later(900,()=>move(botPick(c,S.dice)));
+  else if(S.mv.length==1)later(500,()=>move(S.mv[0]));
+}
+
+/* ---------- render ---------- */
+function render(){
+  $('gcode').textContent=mode=='online'?'Room '+roomCode:'Vs bots';
+  $('chips').innerHTML=S.seats.map((x,c)=>x.t=='-'?'':`<div class="chip${S.turn==c&&S.win<0?' on':''}" style="--k:${HEX[c]}"><b></b>${esc(nm(c))}${x.t=='b'?' 🤖':''} ${S.pc.slice(c*4,c*4+4).filter(p=>p==56).length}/4</div>`).join('');
+  const groups={};
+  for(let c=0;c<4;c++)for(let i=0;i<4;i++){
+    const el=$('p'+c+i);el.style.display=S.seats[c].t=='-'?'none':'';
+    const p=S.pc[c*4+i];let u;
+    if(p<0)u=[BASE[c][0]+SLOT[i][0],BASE[c][1]+SLOT[i][1]];
+    else if(p<=50){const t=T[absOf(c,p)];u=[t[0]+.5,t[1]+.5]}
+    else if(p<56){const t=HC[c][p-51];u=[t[0]+.5,t[1]+.5]}
+    else u=FIN[c];
+    const key=u.join();(groups[key]=groups[key]||[]).push([el,u]);
+    el.classList.toggle('go',canMove(c,i));
+  }
+  for(const g of Object.values(groups))g.forEach(([el,u],k)=>{const o=(k-(g.length-1)/2)*.28;
+    el.style.top=(u[0]/.15)+'%';el.style.left=((u[1]+o)/.15)+'%'});
+  let t;
+  if(S.win>=0)t='🏆 '+nm(S.win)+' wins!';
+  else{const c=S.turn;t=nm(c)+(mine(c)&&mode=='online'?' (you)':'')+(S.dice?' rolled '+S.dice+(S.mv.length?'':' — no moves'):' — roll the dice')}
+  $('status').textContent=(S.msg?S.msg+'  ·  ':'')+t;
+  $('die').textContent=S.dice?FACE[S.dice-1]:'🎲';
+  $('die').classList.toggle('ready',S.win<0&&S.dice==0&&mine(S.turn));
+  const stuck=mode=='online'&&S.host==me.uid&&S.win<0&&S.seats[S.turn].t=='h'&&S.seats[S.turn].uid!=me.uid;
+  $('bTake').classList.toggle('hide',!stuck);
+}
+$('die').onclick=()=>{if(S&&S.phase=='play'&&S.win<0&&S.dice==0&&mine(S.turn))roll()};
+$('bTake').onclick=()=>{const s=cl();s.seats[s.turn].t='b';s.seats[s.turn].name='Bot';commit(s)};
+
+/* ---------- lobby ---------- */
+const isHost=()=>S&&S.host==me.uid;
+function renderLobby(){
+  $('lcode').textContent=roomCode;
+  $('seats').innerHTML=S.seats.map((x,c)=>{
+    const lab=x.t=='-'?'Off':x.t=='b'?'Bot 🤖':x.uid?esc(x.name)+(x.uid==S.host?' (host)':'')+(x.uid==me.uid?' — you':''):'Open seat';
+    return `<div class="seat"><span class="dot" style="background:${HEX[c]}"></span><span style="flex:1">${COL[c]}: ${lab}</span>${isHost()&&c>0?`<button class="alt" data-s="${c}">Change</button>`:''}</div>`}).join('');
+  $('bStart').classList.toggle('hide',!isHost());
+  $('lwait').textContent=isHost()?'':'Waiting for the host to start…';
+}
+$('seats').onclick=e=>{const b=e.target.closest('button');if(!b||!isHost())return;
+  const c=+b.dataset.s,s=cl(),x=s.seats[c],order=['h','b','-'];const t=order[(order.indexOf(x.t)+1)%3];
+  s.seats[c]={t,uid:null,name:t=='b'?'Bot':''};commit(s)};
+$('bStart').onclick=()=>{const s=cl();s.seats.forEach(x=>{if(x.t=='h'&&!x.uid){x.t='b';x.name='Bot'}});
+  if(s.seats.filter(x=>x.t!='-').length<2)return toast('Need at least 2 players');
+  s.phase='play';s.turn=s.seats.findIndex(x=>x.t!='-');commit(s)};
+
+/* ---------- menu actions ---------- */
+let es=null,poller=null,lastSeen=0,netOk=null;
+function stopSync(){if(es){es.close();es=null}clearInterval(poller);poller=null}
+function leave(){clearTimeout(tm);stopSync();S=null;mode='local';roomCode='';netOk=null;try{sessionStorage.removeItem('lroom')}catch(e){}show('menu')}
+$('bLeave1').onclick=$('bLeave2').onclick=leave;
+$('bBots').onclick=()=>{
+  me.name=myName();leave();
+  const n=+$('nb').value,idx=[0,2,1,3].slice(0,n+1);
+  const seats=[0,1,2,3].map(c=>!idx.includes(c)?{t:'-',uid:null,name:''}:c==0?{t:'h',uid:me.uid,name:me.name}:{t:'b',uid:null,name:'Bot '+COL[c]});
+  const s=fresh(seats,'play');s.turn=0;commit(s);
+};
+function norm(d){d.mv=d.mv||[];d.seats.forEach(x=>{x.uid=x.uid||null;x.name=x.name||''});d.msg=d.msg||'';return d}
+async function api(path,body){
+  let r;const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),20000);
+  try{r=await fetch(SERVER+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ctl.signal}:{cache:'no-store',signal:ctl.signal})}
+  catch(e){throw{type:'network',message:String(e)}}finally{clearTimeout(to)}
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok&&r.status!=409)throw{type:'http',status:r.status,error:j.error,message:r.statusText};
+  return Object.assign({status:r.status},j);
+}
+function setNet(ok){if(ok===netOk)return;netOk=ok;log(ok?'Connected to game server':'Lost connection to game server — retrying automatically…',ok?'ok':'bad');if(ok)clearErr()}
+function startSync(){
+  stopSync();const code=roomCode;lastSeen=Date.now();
+  if(window.EventSource){
+    es=new EventSource(SERVER+'/api/rooms/'+code+'/events?uid='+encodeURIComponent(me.uid));
+    es.addEventListener('state',e=>{lastSeen=Date.now();setNet(true);try{onState(JSON.parse(e.data))}catch(x){}});
+    es.addEventListener('ping',()=>{lastSeen=Date.now();setNet(true)});
+    es.onerror=()=>{if(Date.now()-lastSeen>12000)setNet(false)};
+  }
+  // fallback: if live updates are blocked/buffered by a firewall, poll every 2 s
+  poller=setInterval(async()=>{
+    if(roomCode!=code||(es&&es.readyState===1&&Date.now()-lastSeen<12000))return;
+    try{const r=await api('/api/rooms/'+code+'?uid='+encodeURIComponent(me.uid));setNet(true);onState(r.state)}
+    catch(e){if(e.error=='room_not_found'){leave();showErr(...explain(e,code))}else setNet(false)}
+  },2000);
+}
+function enter(code,st,spectator){
+  mode='online';roomCode=code;S=null;try{sessionStorage.setItem('lroom',code)}catch(e){}
+  onState(st,true);startSync();log((spectator?'Watching room ':'In room ')+code,'ok');if(spectator)toast('Game already started — watching');
+}
+function preflight(){
+  if(location.protocol=='file:'&&!SERVER){showErr('Open the game from your server link','This page was opened as a file, so it cannot reach the game server. Open your server address (for example https://my-ludo.onrender.com) instead. Bot games still work here.');return false}
+  return true}
+$('bCreate').onclick=async()=>{
+  clearErr();if(!preflight())return;
+  me.name=myName();leave();$('bCreate').disabled=true;log('Contacting game server…');
+  const s=fresh([{t:'h',uid:me.uid,name:me.name},{t:'h',uid:null,name:''},{t:'b',uid:null,name:'Bot'},{t:'b',uid:null,name:'Bot'}],'lobby');
+  try{const r=await api('/api/rooms',{s});enter(r.code,r.state)}
+  catch(e){showErr(...explain(e))}finally{$('bCreate').disabled=false}
+};
+async function joinRoom(code,quiet){
+  log((quiet?'Rejoining':'Joining')+' room '+code+'…');
+  try{const r=await api('/api/rooms/'+code+'/join',{uid:me.uid,name:me.name});enter(code,r.state,r.spectator)}
+  catch(e){if(quiet)try{sessionStorage.removeItem('lroom')}catch(x){};showErr(...explain(e,code))}
+}
+$('bJoin').onclick=async()=>{
+  clearErr();if(!preflight())return;
+  me.name=myName();const code=$('code').value.trim().toUpperCase();
+  if(!/^[A-Z]{4}$/.test(code))return showErr('Invalid code','Enter the 4-letter room code shown on the host\'s screen.');
+  leave();$('bJoin').disabled=true;await joinRoom(code);$('bJoin').disabled=false;
+};
+$('bClrLog').onclick=()=>{$('netlog').innerHTML='';clearErr()};
+$('onl').textContent='Create a room and share the 4-letter code. Friends open this same page and join with it. If you refresh, you rejoin automatically.';
+// came back after a refresh? rejoin the same room
+try{const rc=sessionStorage.getItem('lroom');if(rc&&preflight()){me.name=myName();joinRoom(rc,true)}}catch(e){}
+</script>
+</body></html>
+
