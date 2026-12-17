@@ -196,22 +196,24 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
 // Online rooms: each move is sent through every relay below, so one blocked relay does not stop the game.
 const RELAYS=[['shiftr (port 443)','wss://public.cloud.shiftr.io:443',{username:'public',password:'public'}],
  ['emqx (port 8084)','wss://broker.emqx.io:8084/mqtt',{}],['hivemq (port 8884)','wss://broker.hivemq.com:8884/mqtt',{}]];
-function relay(){let cls=[],topic='',me='',last=0,cb=null,got=null,timer,settle;
- const stop=()=>{clearTimeout(timer);clearTimeout(settle);cls.forEach(c=>c.end());cls=[];cb=got=settle=null;last=0};
- const open=path=>{if(cls.length)return;const code=path.split('/')[1];topic='sheher-sauda/v3/'+code;me=Math.random().toString(36).slice(2);
+function relay(){let cls=[],topic='',me='',last=0,cb=null,got=null,timer,settle,asking,state=null;
+ const stop=()=>{clearTimeout(timer);clearTimeout(settle);clearInterval(asking);state=null;cls.forEach(c=>c.end());cls=[];cb=got=settle=null;last=0};
+ const open=path=>{if(cls.length)return;const code=path.split('/')[1];topic='sheher-sauda/v4/'+code;me=Math.random().toString(36).slice(2);
   cls=RELAYS.map(([name,url,o])=>{const c=mqtt.connect(url,{...o,connectTimeout:12000,reconnectPeriod:4000}),seen=new Set();
-   c.on('connect',()=>{LOG('net','Connected to '+name);c.subscribe(topic,{qos:1},e=>e?LOG('ERROR',name+' subscribe: '+e.message):LOG('net',name+' listening on table '+code))});
+   c.on('connect',()=>{LOG('net','Connected to '+name);if(state!=null)c.publish(topic,JSON.stringify({from:me,v:last,s:state}),{qos:1});c.subscribe(topic,{qos:1},e=>e?LOG('ERROR',name+' subscribe: '+e.message):LOG('net',name+' listening on table '+code))});
    c.on('error',e=>{if(!seen.has(e.message)){seen.add(e.message);LOG('ERROR',name+': '+e.message)}});
-   c.on('close',()=>{if(!seen.has('close')){seen.add('close');LOG('net',name+' is closed or unreachable, retrying')}});
+   c.on('close',()=>{if(!c.disconnecting&&!seen.has('close')){seen.add('close');LOG('net',name+' is closed or unreachable, retrying')}});
    c.on('message',(t,m)=>{let d;try{d=JSON.parse(m)}catch(e){return LOG('ERROR','Bad message: '+e.message)}
-    if(d.from===me||d.v<=last)return;last=d.v;if(got)got(d.s);else cb&&cb({exists:true,data:()=>({s:d.s})})});
+    if(d.from===me)return;
+    if(d.ask){if(state!=null){LOG('net','A player asked for the table, sending it');send(JSON.stringify({from:me,v:last,s:state}))}return}
+    if(d.v<=last)return;last=d.v;state=d.s;if(got)got(d.s);else cb&&cb({exists:true,data:()=>({s:d.s})})});
    return c})};
+ const send=m=>cls.forEach(c=>c.connected&&c.publish(topic,m,{qos:1}));
  return{doc:path=>({
-  set({s}){open(path);last=Math.max(last+1,Date.now());const m=JSON.stringify({from:me,v:last,s});
-   cls.forEach(c=>c.publish(topic,m,{qos:1,retain:true}));return Promise.resolve()},
-  get(){stop();return new Promise((res,rej)=>{let best;open(path);
-   timer=setTimeout(()=>{const up=cls.some(c=>c.connected);stop();rej(up?'No table has that code.':'Cannot reach any relay server. Try another network.')},15000);
-   got=s=>{best=s;if(!settle)settle=setTimeout(()=>{clearTimeout(timer);got=settle=null;res({exists:true,data:()=>({s:best})})},2000)}})},
+  set({s}){open(path);last=Math.max(last+1,Date.now());state=s;send(JSON.stringify({from:me,v:last,s}));return Promise.resolve()},
+  get(){stop();return new Promise((res,rej)=>{let best;open(path);asking=setInterval(()=>send(JSON.stringify({from:me,ask:1})),1500);
+   timer=setTimeout(()=>{const up=cls.some(c=>c.connected);stop();rej(up?'The host did not answer. Check the code and keep the host tab open.':'Cannot reach any relay server. Try another network.')},15000);
+   got=s=>{best=s;if(!settle)settle=setTimeout(()=>{clearTimeout(timer);got=settle=null;clearInterval(asking);res({exists:true,data:()=>({s:best})})},2000)}})},
   onSnapshot(f){open(path);cb=f;return stop}})}}
 // Plays whole bot-only games instantly and checks no card is lost or duplicated.
 $('selftest').onclick=()=>{const saved=G;let done=0,fails=0;LOG('test','Self-test started');
@@ -221,6 +223,6 @@ $('selftest').onclick=()=>{const saved=G;let done=0,fails=0;LOG('test','Self-tes
    if(G.win!=null)done++}catch(e){fails++;LOG('ERROR','Game '+g+': '+e.stack)}}
  G=saved;LOG('test',(fails?'FAILED':'PASSED')+': 50 games, '+done+' reached a winner, '+fails+' crashed')};
 db=window.mqtt?relay():null;
-LOG(db?'info':'ERROR',db?'Online library loaded (version 3, three relays)':'Online library did not load, online tables disabled');
+LOG(db?'info':'ERROR',db?'Online library loaded (version 4, ask the host)':'Online library did not load, online tables disabled');
 render();
 </script></body></html>
