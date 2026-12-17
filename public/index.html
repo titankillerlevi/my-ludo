@@ -43,7 +43,6 @@ addEventListener('unhandledrejection',e=>LOG('ERROR','Promise: '+(e.reason&&e.re
 LOG('info','Page '+location.href+' | '+navigator.userAgent);
 document.getElementById('copylog').onclick=e=>navigator.clipboard.writeText(LOGS.join('\n')).then(()=>e.target.textContent='Copied',()=>e.target.textContent='Select the text below and copy');
 </script>
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 const COL={br:['Bihar',' #8a5a2b',[1,2],1,['Patna','Gaya']],lb:['Central','#3aa6d8',[1,2,3],1,['Indore','Bhopal','Nagpur']],pk:['Rajputana','#d6408a',[1,2,4],2,['Jaipur','Udaipur','Jodhpur']],or:['Awadh','#e07a10',[1,3,5],2,['Lucknow','Agra','Varanasi']],rd:['South','#d12f2f',[2,3,6],3,['Kochi','Mysuru','Madurai']],ye:['Gujarat','#b99400',[2,4,6],3,['Ahmedabad','Surat','Vadodara']],gr:['Tech','#1d8a4a',[2,4,7],4,['Chennai','Hyderabad','Bengaluru']],db:['Metro','#2b3fae',[3,8],4,['Mumbai','Delhi']],rl:['Rail','#444',[1,2,3,4],2,['Howrah Jn','Itarsi Jn','Kharagpur Jn','Vijayawada Jn']],ut:['Utility','#6b7f2a',[1,2],2,['Bhakra Power','Pune Water']]};
 const ACT={take:['Takeover',5,2,'Steal a full set'],no:['Nahi!',4,3,'Block an action'],swipe:['Chupke Swipe',3,3,'Steal one city'],swap:['Adla Badli',3,3,'Swap cities'],debt:['Vasooli',3,3,'One pays ₹5Cr'],gift:['Shagun',2,3,'All pay ₹2Cr'],pass:['Aage Badho',1,10,'Draw 2'],ghar:['Ghar',3,3,'Rent +₹3Cr'],haveli:['Haveli',4,2,'Rent +₹4Cr'],dbl:['Double Kiraya',1,2,'Doubles rent']};
@@ -139,7 +138,7 @@ const chips=p=>Object.keys(p.props).map(k=>`<span class="chip" style="background
 
 function lobby(){$('app').innerHTML=`<p>Collect 3 full city sets to win. Play up to 3 cards a turn.</p><div class="row"><input id="nm" maxlength="12" placeholder="Your name" value="${esc(myName)}"></div>
 <div class="row"><select id="nb"><option value="1">1 bot</option><option value="2" selected>2 bots</option><option value="3">3 bots</option><option value="4">4 bots</option></select><button class="go" data-a="bots">Play with bots</button><button data-a="host" ${db?'':'disabled'}>Create online table</button></div>
-<div class="row"><input id="cd" maxlength="5" placeholder="Table code" value="${esc(new URLSearchParams(location.search).get('room')||'')}"><button data-a="join" ${db?'':'disabled'}>Join table</button></div><p>${esc(note||(db?'Create a table and send friends the invite link. The host must stay on the page.':'Online tables need an internet connection.'))}</p>`}
+<div class="row"><input id="cd" maxlength="5" placeholder="Table code" value="${esc(new URLSearchParams(location.search).get('room')||'')}"><button data-a="join" ${db?'':'disabled'}>Join table</button></div><p>${esc(note||(db?'Create a table and send friends the invite link. The host must stay on the page.':'Online tables need the game opened from its web address.'))}</p>`}
 
 function render(){$('menu').innerHTML='';if(!G)return lobby();const me=mySeat();
  if(me<0){note='You are not seated at this table.';return leave()}
@@ -193,27 +192,24 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(hand!=null&&!G.pend){if(G.disc){discard(+hand);return commit()}
   if(G.plays>=3){G.log='No plays left. End your turn.';return render()}
   showMenu(moves(i,+hand))}});
-// Online rooms: each move is sent through every relay below, so one blocked relay does not stop the game.
-const RELAYS=[['shiftr (port 443)','wss://public.cloud.shiftr.io:443',{username:'public',password:'public'}],
- ['emqx (port 8084)','wss://broker.emqx.io:8084/mqtt',{}],['hivemq (port 8884)','wss://broker.hivemq.com:8884/mqtt',{}]];
-function relay(){let cls=[],topic='',me='',last=0,cb=null,got=null,timer,settle,asking,state=null;
- const stop=()=>{clearTimeout(timer);clearTimeout(settle);clearInterval(asking);state=null;cls.forEach(c=>c.end());cls=[];cb=got=settle=null;last=0};
- const open=path=>{if(cls.length)return;const code=path.split('/')[1];topic='sheher-sauda/v4/'+code;me=Math.random().toString(36).slice(2);
-  cls=RELAYS.map(([name,url,o])=>{const c=mqtt.connect(url,{...o,connectTimeout:12000,reconnectPeriod:4000}),seen=new Set();
-   c.on('connect',()=>{LOG('net','Connected to '+name);if(state!=null)c.publish(topic,JSON.stringify({from:me,v:last,s:state}),{qos:1});c.subscribe(topic,{qos:1},e=>e?LOG('ERROR',name+' subscribe: '+e.message):LOG('net',name+' listening on table '+code))});
-   c.on('error',e=>{if(!seen.has(e.message)){seen.add(e.message);LOG('ERROR',name+': '+e.message)}});
-   c.on('close',()=>{if(!c.disconnecting&&!seen.has('close')){seen.add('close');LOG('net',name+' is closed or unreachable, retrying')}});
-   c.on('message',(t,m)=>{let d;try{d=JSON.parse(m)}catch(e){return LOG('ERROR','Bad message: '+e.message)}
-    if(d.from===me)return;
-    if(d.ask){if(state!=null){LOG('net','A player asked for the table, sending it');send(JSON.stringify({from:me,v:last,s:state}))}return}
-    if(d.v<=last)return;last=d.v;state=d.s;if(got)got(d.s);else cb&&cb({exists:true,data:()=>({s:d.s})})});
-   return c})};
- const send=m=>cls.forEach(c=>c.connected&&c.publish(topic,m,{qos:1}));
+// Online rooms: moves go through server.js, on the same address as this page.
+function relay(){let ws=null,code='',me='',last=0,state=null,cb=null,got=null,timer,asking,retry;
+ const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+ const stop=()=>{clearTimeout(timer);clearTimeout(retry);clearInterval(asking);const w=ws;ws=cb=got=state=null;last=0;code='';w&&w.close()};
+ const connect=()=>{const w=ws=new WebSocket(location.origin.replace(/^http/,'ws')+'/ws?room='+code);
+  w.onopen=()=>{LOG('net','Connected to game server, table '+code);if(state!=null)send({from:me,v:last,s:state})};
+  w.onerror=()=>LOG('ERROR','Cannot reach the game server at /ws. Is server.js running (Render Web Service, not Static Site)?');
+  w.onclose=()=>{if(ws!==w)return;LOG('net','Server link closed, retrying');retry=setTimeout(connect,3000)};
+  w.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(x){return LOG('ERROR','Bad message: '+x.message)}
+   if(d.from===me)return;
+   if(d.ask){if(state!=null)send({from:me,v:last,s:state});return}
+   if(d.v<last||(d.v===last&&state!=null))return;last=d.v;state=d.s;if(got)got(d.s);else cb&&cb({exists:true,data:()=>({s:d.s})})}};
+ const open=path=>{if(ws)return;code=path.split('/')[1];me=Math.random().toString(36).slice(2);connect()};
  return{doc:path=>({
-  set({s}){open(path);last=Math.max(last+1,Date.now());state=s;send(JSON.stringify({from:me,v:last,s}));return Promise.resolve()},
-  get(){stop();return new Promise((res,rej)=>{let best;open(path);asking=setInterval(()=>send(JSON.stringify({from:me,ask:1})),1500);
-   timer=setTimeout(()=>{const up=cls.some(c=>c.connected);stop();rej(up?'The host did not answer. Check the code and keep the host tab open.':'Cannot reach any relay server. Try another network.')},15000);
-   got=s=>{best=s;if(!settle)settle=setTimeout(()=>{clearTimeout(timer);got=settle=null;clearInterval(asking);res({exists:true,data:()=>({s:best})})},2000)}})},
+  set({s}){open(path);last=Math.max(last+1,Date.now());state=s;send({from:me,v:last,s});return Promise.resolve()},
+  get(){stop();return new Promise((res,rej)=>{open(path);asking=setInterval(()=>send({from:me,ask:1}),1500);
+   timer=setTimeout(()=>{const up=ws&&ws.readyState===1;stop();rej(up?'No table found. Check the code and keep the host tab open.':'Cannot reach the game server.')},15000);
+   got=s=>{clearTimeout(timer);clearInterval(asking);got=null;res({exists:true,data:()=>({s})})}})},
   onSnapshot(f){open(path);cb=f;return stop}})}}
 // Plays whole bot-only games instantly and checks no card is lost or duplicated.
 $('selftest').onclick=()=>{const saved=G;let done=0,fails=0;LOG('test','Self-test started');
@@ -222,7 +218,7 @@ $('selftest').onclick=()=>{const saved=G;let done=0,fails=0;LOG('test','Self-tes
     if(n!=D.length)throw new Error('card count '+n+' instead of '+D.length+' after: '+G.log)}
    if(G.win!=null)done++}catch(e){fails++;LOG('ERROR','Game '+g+': '+e.stack)}}
  G=saved;LOG('test',(fails?'FAILED':'PASSED')+': 50 games, '+done+' reached a winner, '+fails+' crashed')};
-db=window.mqtt?relay():null;
-LOG(db?'info':'ERROR',db?'Online library loaded (version 4, ask the host)':'Online library did not load, online tables disabled');
+db=location.protocol.startsWith('http')?relay():null;
+LOG('info','Version 5, own game server');
 render();
 </script></body></html>
